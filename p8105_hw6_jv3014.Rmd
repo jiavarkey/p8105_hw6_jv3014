@@ -1,5 +1,6 @@
 ---
-title: "p8105_hw6_jv3014"
+title: "P8105 Homework 6"
+author: Jia Varkey
 output: github_document
 ---
 
@@ -29,7 +30,7 @@ scale_fill_discrete = scale_fill_viridis_d
 set.seed(1)
 ```
 
-Problem 1
+## Problem 1
 
 The Washington Post has gathered data on homicides in 50 large U.S. cities and made the data available through a GitHub repository here. You can read their accompanying article here.
 
@@ -83,7 +84,7 @@ boot_results =
 
 # distribution plots
 
-p1 <- boot_results |>
+boot_results |>
   ggplot(aes(x = r_squared)) +
   geom_density(fill = "steelblue", alpha = 0.6) +
   labs(
@@ -92,16 +93,16 @@ p1 <- boot_results |>
     y = "Density"
   ) 
 
-p2 <- boot_results |>
+boot_results |>
   ggplot(aes(x = beta_ratio)) +
   geom_density(fill = "darkorange", alpha = 0.6) +
   coord_cartesian(xlim = c(-30000, 30000))  +
   labs(
+    title = expression("Bootstrap Distribution of " * hat(beta)/hat(beta)),
     x = expression(hat(beta) / hat(beta)),
     y = "Density"
   ) 
-p1
-p2
+
 ```
 
 The r-squared distribution is unchanged—unimodal, roughly symmetric, and tightly centered around 0.915.
@@ -122,7 +123,7 @@ ci_summary |>
   knitr::kable(digits = 4)
 ```
 
-Problem 3
+## Problem 3
 
 In this problem, you will analyze data gathered to understand the effects of several variables on a child’s birthweight. 
 Propose a regression model for birthweight. This model may be based on a hypothesized structure for the factors that underly birthweight, on a data-driven model-building process, or a combination of the two. Describe your modeling process and show a plot of model residuals against fitted values – use add_predictions and add_residuals in making this plot.
