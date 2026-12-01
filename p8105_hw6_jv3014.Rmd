@@ -34,13 +34,90 @@ set.seed(1)
 
 The Washington Post has gathered data on homicides in 50 large U.S. cities and made the data available through a GitHub repository here. You can read their accompanying article here.
 
+```{r}
+homicide_df = read_csv("data/homicide-data.csv")
+```
+
 Create a city_state variable (e.g. “Baltimore, MD”), and a binary variable indicating whether the homicide is solved. Omit cities Dallas, TX; Phoenix, AZ; and Kansas City, MO – these don’t report victim race. Also omit Tulsa, AL – this is a data entry mistake. For this problem, limit your analysis those for whom victim_race is white or black. Be sure that victim_age is numeric.
+
+```{r}
+homicide_df =
+  homicide_df |>
+  mutate(
+    city_state = str_c(city, ", ", state),
+    resolved = as.numeric(disposition == "Closed by arrest"),
+    victim_age = as.numeric(victim_age)
+  ) |> 
+  filter(
+    city_state != c("Dallas, TX", "Phoenix, AZ", "Kansas City, MO", "Tulsa, AL"),
+    victim_race == c("White", "Black")
+  ) |> 
+  select(city_state, resolved, victim_age, victim_race, victim_sex)
+
+```
+
 
 For the city of Baltimore, MD, use the glm function to fit a logistic regression with resolved vs unresolved as the outcome and victim age, sex and race as predictors. Save the output of glm as an R object; apply the broom::tidy to this object; and obtain the estimate and confidence interval of the adjusted odds ratio for solving homicides comparing male victims to female victims keeping all other variables fixed.
 
+```{r}
+baltimore_df =
+  homicide_df |> 
+  filter(city_state == "Baltimore, MD")
+
+fit_logistic_baltimore =
+  glm(resolved ~ victim_age + victim_race + victim_sex, data = baltimore_df, family = binomial())
+
+baltimore_results = 
+  fit_logistic_baltimore |> 
+  broom::tidy(conf.int = TRUE) |> 
+  mutate(
+    OR = exp(estimate),
+    CI_lower = exp(conf.low),
+    CI_upper = exp(conf.high)
+  ) |> 
+  filter(term == "victim_sexMale") |> 
+  select(term, OR, CI_lower, CI_upper)
+
+baltimore_results
+```
+
 Now run glm for each of the cities in your dataset, and extract the adjusted odds ratio (and CI) for solving homicides comparing male victims to female victims. Do this within a “tidy” pipeline, making use of purrr::map, list columns, and unnest as necessary to create a dataframe with estimated ORs and CIs for each city.
 
+```{r}
+city_models_df =
+  homicide_df |> 
+  nest(data = -city_state) |> 
+  mutate(
+    models = map(data, \(df) glm(resolved ~ victim_age + victim_race + victim_sex, data = df, family = binomial())),
+    results = map(models, \(mod) broom::tidy(mod, conf.int = TRUE))
+  ) |> 
+  select(city_state, results) |> 
+  unnest(results) |> 
+  filter(term == "victim_sexMale") |> 
+  mutate(
+    OR = exp(estimate),
+    CI_lower = exp(conf.low),
+    CI_upper = exp(conf.high)
+  ) |> 
+  select(city_state, OR, CI_lower, CI_upper)
+
+city_models_df
+```
+
 Create a plot that shows the estimated ORs and CIs for each city. Organize cities according to estimated OR, and comment on the plot.
+
+```{r}
+city_models_df |> 
+  mutate(city_state = fct_reorder(city_state, OR)) |> 
+  ggplot(aes(x = OR, y = city_state)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "red") +
+  geom_errorbarh(aes(xmin = CI_lower, xmax = CI_upper), height = 0.25) +
+  geom_point() +
+  scale_y_discrete(guide = guide_axis(n.dodge = 2)) 
+
+```
+
+Most cities have an estimated odds ratio below 1.0 (to the left of the red dashed line), indicating that homicides with male victims are generally less likely to be resolved by arrest than those with female victims after adjusting for age and race. In many cities the 95% confidence interval falls entirely below 1.0, showing a statistically significant difference.
 
 ## Problem 2
 
@@ -128,8 +205,132 @@ ci_summary |>
 In this problem, you will analyze data gathered to understand the effects of several variables on a child’s birthweight. 
 Propose a regression model for birthweight. This model may be based on a hypothesized structure for the factors that underly birthweight, on a data-driven model-building process, or a combination of the two. Describe your modeling process and show a plot of model residuals against fitted values – use add_predictions and add_residuals in making this plot.
 
-Compare your model to two others:
+import and clean birthweight dataset 
 
+```{r}
+birthweight = 
+  read_csv("data/birthweight.csv") |>
+  janitor::clean_names() |>
+  mutate(
+    babysex = factor(babysex, levels = c(1, 2), labels = c("male", "female")),
+    frace = factor(
+      frace,
+      levels = c(1, 2, 3, 4, 8, 9),
+      labels = c("white", "black", "asian", "puerto_rican", "other", "unknown")
+    ),
+    mrace = factor(
+      mrace,
+      levels = c(1, 2, 3, 4, 8),
+      labels = c("white", "black", "asian", "puerto_rican", "other")
+    ),
+    malform = factor(malform, levels = c(0, 1), labels = c("absent", "present"))
+  )
+
+```
+
+birthweight regression model
+
+```{r}
+proposed_mod = lm(
+  bwt ~ bhead + blength + gaweeks + babysex + smoken + wtgain + ppbmi + mrace,
+  data = birthweight
+)
+
+summary(proposed_mod)
+```
+
+For the modeling process, I chose infant size at birth (`bhead`, `blength`), maturity (`gaweeks`), and sex (`babysex`) to capture direct physical and developmental scaling. Maternal factors (smoking (`smoke`), gestational weight gain (`wtgain`), baseline body mass (`ppbmi`), and maternal race (`mrace`)) capture prenatal nutrition, exposures, and structural/social risk factors. I avoided redundant or overlapping variables where needed (for example, `delwt` is closely tied to `ppwt` and `wtgain`; `ppbmi` already summarizes weight relative to height).
+
+```{r}
+birthweight |>
+  add_predictions(proposed_mod) |>
+  add_residuals(proposed_mod) |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.3, color = "steelblue") +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red", linewidth = 0.8) +
+  geom_smooth(se = FALSE, color = "darkorange", linewidth = 0.8) +
+  labs(
+    title = "Model Residuals vs. Fitted Birthweight Values",
+    x = "Fitted Values (grams)",
+    y = "Residuals (grams)"
+  )
+```
+
+Compare your model to two others:
 One using length at birth and gestational age as predictors (main effects only)
 One using head circumference, length, sex, and all interactions (including the three-way interaction) between these
 Make this comparison in terms of the cross-validated prediction error; use crossv_mc and functions in purrr as appropriate.
+
+model comparison
+
+```{r}
+cv_df = crossv_mc(birthweight, n = 100) %>%
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)
+  )
+
+cv_results = cv_df |>
+  mutate(
+    mod_proposed = map(
+      train,
+      ~ lm(bwt ~ bhead + blength + gaweeks + babysex + smoken + wtgain + ppbmi + mrace, data = .x)
+    ),
+    mod_main = map(
+      train,
+      ~ lm(bwt ~ blength + gaweeks, data = .x)
+    ),
+    mod_interact = map(
+      train,
+      ~ lm(bwt ~ bhead * blength * babysex, data = .x)
+    )
+  ) |>
+  mutate(
+    rmse_proposed = map2_dbl(mod_proposed, test, ~ rmse(model = .x, data = .y)),
+    rmse_main = map2_dbl(mod_main, test, ~ rmse(model = .x, data = .y)),
+    rmse_interact = map2_dbl(mod_interact, test, ~ rmse(model = .x, data = .y))
+  )
+
+cv_results |>
+  select(starts_with("rmse_")) |>
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    values_to = "rmse",
+    names_prefix = "rmse_"
+  ) |>
+  group_by(model) |>
+  summarize(
+    mean_rmse = mean(rmse),
+    sd_rmse = sd(rmse)
+  ) |>
+  arrange(mean_rmse)
+
+cv_results |>
+  select(starts_with("rmse_")) |>
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    values_to = "rmse",
+    names_prefix = "rmse_"
+  ) |>
+  mutate(
+    model = fct_recode(
+      model,
+      "Proposed Model" = "proposed",
+      "Length + Gestational Age" = "main",
+      "Head * Length * Sex (Full Interactions)" = "interact"
+    ),
+    model = fct_reorder(model, rmse)
+  ) |>
+  ggplot(aes(x = model, y = rmse, fill = model)) +
+  geom_violin(alpha = 0.7) +
+  geom_boxplot(width = 0.15, fill = "white", outlier.shape = NA) +
+  labs(
+    title = "Cross-Validated Prediction Error (RMSE) Across Models",
+    x = "Model",
+    y = "RMSE (grams)"
+  )
+```
+
+Comparing Root Mean Squared Error (RMSE) across 100 cross-validation splits shows clear differences in predictive accuracy. The main-effects model using only birth length and gestational age performs worst (median RMSE ≈ 331g) with a noticeable upper tail of higher errors. Incorporating head circumference, length, sex, and all interactions substantially reduces error (median RMSE ≈ 289g). However, the proposed model achieves the lowest overall prediction error and tightest distribution (median RMSE ≈ 274g), confirming that combining direct anthropometric measurements (bhead, blength) with gestational age and key maternal factors provides the strongest predictive performance among the three candidates.
